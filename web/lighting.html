@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>NUT65 灯效控制</title>
+<style>
+  :root{
+    --bg:#1c1c1c; --panel:#242424; --panel2:#2b2b2b; --line:#3a3a3a;
+    --text:#eaeaea; --dim:#9a9a9a; --accent:#e8c4b8; --ok:#7bd88f; --warn:#f0b060;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:"Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    font-size:13px; overflow-x:hidden;
+  }
+  header{
+    display:flex; align-items:center; gap:14px; padding:12px 18px;
+    border-bottom:1px solid var(--line); background:var(--panel);
+    position:sticky; top:0; z-index:10;
+  }
+  header h1{font-size:15px; margin:0; font-weight:600; letter-spacing:.5px}
+  .badge{
+    padding:3px 10px; border-radius:20px; background:#333; color:var(--dim);
+    border:1px solid var(--line); font-size:12px;
+  }
+  .badge.on{color:#111; background:var(--ok); border-color:var(--ok); font-weight:600}
+  .spacer{flex:1}
+  button{
+    background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:6px; padding:7px 13px; cursor:pointer; font-size:12.5px;
+    font-family:inherit; transition:.15s;
+  }
+  button:hover:not(:disabled){border-color:var(--accent); color:var(--accent)}
+  button:disabled{opacity:.4; cursor:not-allowed}
+  button.primary{background:var(--accent); color:#20201e; border-color:var(--accent); font-weight:600}
+  button.primary:hover:not(:disabled){filter:brightness(1.1); color:#20201e}
+  button.danger:hover:not(:disabled){border-color:#e07070; color:#e07070}
+
+  main{display:grid; grid-template-columns:300px 1fr; gap:18px; padding:18px}
+  .card{background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px}
+  .card h2{font-size:12px; margin:0 0 14px; color:var(--dim); font-weight:600; letter-spacing:1px; text-transform:uppercase}
+
+  .row{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px}
+  .row label{color:var(--dim); font-size:12.5px}
+  .val{color:var(--accent); font-variant-numeric:tabular-nums; font-size:12.5px; min-width:34px; text-align:right}
+  input[type=range]{-webkit-appearance:none; width:100%; height:4px; border-radius:3px; background:#3d3d3d; outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none; width:14px; height:14px; border-radius:50%; background:var(--accent); cursor:pointer}
+  select{
+    width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--line);
+    border-radius:6px; padding:7px 8px; font-family:inherit; font-size:12.5px; outline:none;
+  }
+  .hue-bar{height:10px; border-radius:5px; margin-bottom:10px;
+    background:linear-gradient(to right,#f00 0%,#ff0 17%,#0f0 33%,#0ff 50%,#00f 67%,#f0f 83%,#f00 100%)}
+
+  .board{background:#202020; border:1px solid var(--line); border-radius:10px; padding:18px}
+  .grid{display:grid; gap:5px; margin-bottom:16px}
+  .grid.keys{grid-template-columns:repeat(15,1fr); max-width:860px; margin:0 auto 16px}
+  .strip{max-width:860px; margin:6px auto 0}
+  .key{
+    position:relative; aspect-ratio:1.25; border-radius:4px; background:#2f2f2f;
+    border:1px solid #3d3d3d; cursor:pointer; display:flex; align-items:center;
+    justify-content:center; font-size:9px; color:#b8b8b8; overflow:hidden;
+    transition:.12s; user-select:none;
+  }
+  .key:hover{border-color:var(--accent); color:#fff; transform:translateY(-1px)}
+  .key.i2{grid-column:span 2} .key.i15{grid-column:span 1.5} .key.i18{grid-column:span 1.8}
+  .key .dot{position:absolute; inset:0; opacity:.85}
+  .key span{position:relative; z-index:1; text-shadow:0 1px 2px #000}
+  .strip{display:grid; grid-template-columns:repeat(15,1fr); gap:5px; margin-top:6px}
+  .seg{height:16px; border-radius:3px; background:#2f2f2f; border:1px solid #3d3d3d; cursor:pointer}
+  .seg:hover{border-color:var(--accent)}
+  .hint{color:var(--dim); font-size:11.5px; line-height:1.7; margin-top:12px}
+  .log{
+    margin-top:14px; background:#191919; border:1px solid var(--line); border-radius:8px;
+    padding:10px 12px; height:96px; overflow:auto; font-family:Consolas,monospace;
+    font-size:11px; color:#8fbf8f; white-space:pre-wrap;
+  }
+  .sep{height:1px; background:var(--line); margin:16px 0}
+  .presets{display:flex; flex-wrap:wrap; gap:6px}
+  .sw{width:26px; height:26px; border-radius:5px; border:1px solid #444; cursor:pointer}
+  .sw:hover{transform:scale(1.08)}
+</style>
+</head>
+<body>
+<header>
+  <h1>NUT65 · 灯效控制</h1>
+  <span class="badge" id="status">未连接</span>
+  <span class="spacer"></span>
+  <button id="btnConnect">连接键盘</button>
+  <button id="btnRead" disabled>读取当前灯效</button>
+  <button id="btnBack">返回改键</button>
+</header>
+
+<main>
+  <section class="card">
+    <h2>固件灯效参数</h2>
+
+    <div class="row"><label>灯效</label></div>
+    <select id="selEffect" disabled></select>
+
+    <div class="sep"></div>
+
+    <div class="row"><label>亮度</label><span class="val" id="vBright">–</span></div>
+    <input type="range" id="rBright" min="0" max="255" value="200" disabled />
+
+    <div class="row" style="margin-top:14px"><label>速度</label><span class="val" id="vSpeed">–</span></div>
+    <input type="range" id="rSpeed" min="0" max="255" value="128" disabled />
+
+    <div class="row" style="margin-top:14px"><label>色相</label><span class="val" id="vHue">–</span></div>
+    <div class="hue-bar"></div>
+    <input type="range" id="rHue" min="0" max="255" value="0" disabled />
+
+    <div class="row" style="margin-top:14px"><label>饱和度</label><span class="val" id="vSat">–</span></div>
+    <input type="range" id="rSat" min="0" max="255" value="255" disabled />
+
+    <div class="sep"></div>
+    <button class="primary" id="btnSave" style="width:100%" disabled>保存到键盘</button>
+
+    <div class="sep"></div>
+    <h2 style="margin-bottom:10px">前置灯带</h2>
+    <div class="presets">
+      <button id="btnStripStatic" disabled>灯带跟随</button>
+      <button id="btnStripOff" disabled>灯带关闭</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>逐键上色（需要先把灯效切到 Close All / 45）</h2>
+
+    <div class="row">
+      <label>画笔色相</label><span class="val" id="pvHue">0</span>
+    </div>
+    <div class="hue-bar" id="paintHue"></div>
+    <input type="range" id="prHue" min="0" max="255" value="0" />
+    <div class="row" style="margin-top:12px"><label>画笔饱和度</label><span class="val" id="pvSat">255</span></div>
+    <input type="range" id="prSat" min="0" max="255" value="255" />
+
+    <div class="sep"></div>
+    <div class="presets" id="swatches"></div>
+
+    <div class="sep"></div>
+    <button id="btnDirect" disabled>进入逐键模式（切到 45）</button>
+    <button id="btnFill" disabled>整把刷成画笔色</button>
+    <button id="btnClear" disabled class="danger">全部熄灭</button>
+    <button id="btnRestore" disabled>恢复常亮灯效</button>
+
+    <div class="board" style="margin-top:16px">
+      <div class="grid keys" id="grid"></div>
+      <div class="strip" id="strip"></div>
+      <div class="hint">
+        点格子即写入该键的 HSV 并刷新。<b>灯效必须是 45（Close All）逐键颜色才看得见</b>；
+        点「恢复常亮灯效」会切回 1 号 Solid Color。
+      </div>
+    </div>
+
+    <div class="log" id="log">等待连接…</div>
+  </section>
+</main>
+
+<script>
+/* ================= 协议层（来自社区逆向的 VIA / 厂商通道） ================= */
+const VID = 0x342d, PID_STD = 0xe51a, PID_CU = 0xe545;
+const CMD_SET = 0x07, CMD_GET = 0x08, CMD_SAVE = 0x09;
+const CH_LIGHT = 0x03;   // 固件灯光通道
+const CH_VENDOR = 0x00;  // 厂商通道：1 灯带模式 / 2 应用逐键 / 3 逐键 HSV
+const REPORT = 32;       // WebHID 输出报文长度
+
+const EFFECTS = [
+  [0,"All Off / 全关"], [1,"Solid Color / 常亮"], [2,"Alphas Mods / 字母修饰"], [3,"Gradient Up Down"],
+  [4,"Gradient Left Right"], [5,"Breathing / 呼吸"], [6,"Band Sat"], [7,"Band Val"],
+  [8,"Band Pinwheel Sat"], [9,"Band Pinwheel Val"], [10,"Band Spiral Sat"], [11,"Band Spiral Val"],
+  [12,"Cycle All"], [13,"Cycle Left Right"], [14,"Cycle Up Down"], [15,"Rainbow Moving Chevron"],
+  [16,"Cycle Out In"], [17,"Cycle Out In Dual"], [18,"Cycle Pinwheel"], [19,"Cycle Spiral"],
+  [20,"Dual Beacon"], [21,"Rainbow Beacon"], [22,"Rainbow Pinwheels"], [23,"Raindrops"],
+  [24,"Jellybean Raindrops"], [25,"Hue Breathing"], [26,"Hue Pendulum"], [27,"Hue Wave"],
+  [28,"Pixel Rain"], [29,"Pixel Flow"], [30,"Pixel Fractal"], [31,"Typing Heatmap"],
+  [32,"Digital Rain"], [33,"Solid Reactive Simple"], [34,"Solid Reactive"], [35,"Solid Reactive Wide"],
+  [36,"Solid Reactive Multiwide"], [37,"Solid Reactive Cross"], [38,"Solid Reactive Multicross"],
+  [39,"Solid Reactive Nexus"], [40,"Solid Reactive Multinexus"], [41,"Splash"], [42,"Multisplash"],
+  [43,"Solid Splash"], [44,"Solid Multisplash"], [45,"Close All / 逐键直控"]
+];
+
+/* 物理键位 → 矩阵坐标（社区逆向结果，67 键 + 15 段灯带） */
+const KEYS = [
+  ["Esc",0,0,1],["1",0,1],["2",0,2],["3",0,3],["4",0,4],["5",0,5],["6",0,6],["7",0,7],["8",0,8],["9",0,9],["0",0,10],["-",0,11],["=",0,12],["Back",0,13,2],["Del",0,14],
+  ["Tab",1,0,2],["Q",1,1],["W",1,2],["E",1,3],["R",1,4],["T",1,5],["Y",1,6],["U",1,7],["I",1,8],["O",1,9],["P",1,10],["[",1,11],["]",1,12],["\\",1,13],["PgUp",1,14],
+  ["Caps",2,0,2],["A",2,1],["S",2,2],["D",2,3],["F",2,4],["G",2,5],["H",2,6],["J",2,7],["K",2,8],["L",2,9],[";",2,10],["'",2,11],["Enter",2,13,2],["PgDn",2,14],
+  ["LShift",3,0,2],["Z",3,2],["X",3,3],["C",3,4],["V",3,5],["B",3,6],["N",3,7],["M",3,8],[",",3,9],[".",3,10],["/",3,11],["RShift",3,12],["↑",3,13],["End",3,14],
+  ["LCtrl",4,0,1.4],["Win",4,1],["Alt",4,2],["Space",4,5,3.6],["RAlt",4,10],["Fn",4,11],["←",4,12],["↓",4,13],["→",4,14]
+];
+const BAR = Array.from({length:15},(_,i)=>[`#${i+1}`,5,i]);
+
+/* ================= 状态 ================= */
+let dev = null, queue = Promise.resolve(), pending = null;
+
+const $ = (id) => document.getElementById(id);
+const logEl = $('log');
+function log(msg){
+  const t = new Date().toLocaleTimeString('zh-CN',{hour12:false});
+  logEl.textContent = `[${t}] ${msg}\n` + logEl.textContent.split('\n').slice(0,40).join('\n');
+}
+
+/* 串行化所有 HID 收发，避免报文互相覆盖 */
+function tx(bytes, waitCmd) {
+  queue = queue.then(() => new Promise((resolve) => {
+    if (!dev || !dev.opened) return resolve(null);
+    const buf = new Uint8Array(REPORT);
+    buf.set(bytes);
+    const want = waitCmd === undefined ? bytes[0] : waitCmd;
+    let done = false;
+    const onInput = (e) => {
+      const v = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
+      if (v[0] !== want || done) return;
+      done = true;
+      dev.removeEventListener('inputreport', onInput);
+      resolve(Array.from(v));
+    };
+    dev.addEventListener('inputreport', onInput);
+    dev.sendReport(0, buf).catch((err) => { log('发送失败 ' + err); done = true; resolve(null); });
+    setTimeout(() => {
+      if (done) return;
+      done = true;
+      dev.removeEventListener('inputreport', onInput);
+      resolve(null);
+    }, 400);
+  }));
+  return queue;
+}
+
+const setLight   = (id, ...vals) => tx([CMD_SET, CH_LIGHT, id, ...vals], 0xff);
+const getLight   = (id)          => tx([CMD_GET, CH_LIGHT, id]);
+const saveLight  = ()            => tx([CMD_SAVE, CH_LIGHT], 0xff);
+const vendorCmd  = (...args)     => tx([CMD_SET, CH_VENDOR, ...args], 0xff);
+const perKey     = (row, col, sat, hue) => tx([CMD_SET, CH_VENDOR, 0x03, 0x00, row, col, sat, hue], 0xff);
+const perKeyFlush= ()            => tx([CMD_SET, CH_VENDOR, 0x02, 0,0,0,0,0], 0xff);
+
+/* ================= 连接 ================= */
+/* 优先走 getDevices()：主进程已经把 HID 权限全放行，不需要弹选择框；
+   只有取不到时才退回 requestDevice（Electron 里它可能需要用户手势，会卡住）。 */
+async function connect() {
+  try {
+    log('正在查找 NUT65…');
+    let list = await navigator.hid.getDevices();
+    let pick = list.find(d => d.vendorId === VID && d.collections.some(c => c.usagePage === 0xff60));
+
+    if (!pick) {
+      const picked = await Promise.race([
+        navigator.hid.requestDevice({
+          filters: [
+            { vendorId: VID, productId: PID_STD, usagePage: 0xff60, usage: 0x61 },
+            { vendorId: VID, productId: PID_CU,  usagePage: 0xff60, usage: 0x61 },
+          ],
+        }),
+        new Promise(r => setTimeout(() => r(null), 3000)),
+      ]);
+      if (picked && picked.length) pick = picked.find(d => d.vendorId === VID) || picked[0];
+    }
+
+    if (!pick) {
+      log('没找到键盘：确认是 USB 有线模式（Fn+T），并且没有被 VIA / SignalRGB 占用');
+      return;
+    }
+    if (!pick.opened) await pick.open();
+    dev = pick;
+    $('status').textContent = `已连接 ${pick.productName || 'NUT65'}`;
+    $('status').classList.add('on');
+    log(`已连接：${pick.productName} (${pick.vendorId.toString(16)}:${pick.productId.toString(16)})`);
+    enableAll(true);
+    await readAll();
+  } catch (e) {
+    log('连接失败：' + e);
+  }
+}
+
+function enableAll(on) {
+  ['btnRead','selEffect','rBright','rSpeed','rHue','rSat','btnSave','btnStripStatic','btnStripOff',
+   'btnDirect','btnFill','btnClear','btnRestore'].forEach(id => { $(id).disabled = !on; });
+  $('btnConnect').textContent = on ? '重新连接' : '连接键盘';
+}
+
+/* ================= 读取 ================= */
+async function readAll() {
+  const b = await getLight(1);
+  const e = await getLight(2);
+  const s = await getLight(3);
+  const h = await getLight(4);
+  if (!b && !e) { log('读取无响应（可能不在 VIA 控制协议下：按 Fn+Y 切到红色反馈）'); return; }
+  const bright = b ? b[3] : null;
+  const effect = e ? e[3] : null;
+  const speed  = s ? s[3] : null;
+  const hue    = h ? h[3] : null;
+  const sat    = h ? h[4] : null;
+  if (bright !== null) { $('rBright').value = bright; $('vBright').textContent = bright; }
+  if (effect !== null) { $('selEffect').value = effect; }
+  if (speed !== null)  { $('rSpeed').value = speed;  $('vSpeed').textContent = speed; }
+  if (hue !== null)    { $('rHue').value = hue;      $('vHue').textContent = hue; }
+  if (sat !== null)    { $('rSat').value = sat;      $('vSat').textContent = sat; }
+  log(`读取：亮度=${bright} 灯效=${effect} 速度=${speed} 色相=${hue} 饱和=${sat}`);
+  paintGrid(effect);
+}
+
+/* ================= 写入 ================= */
+async function applyLight() {
+  const brightness = Number($('rBright').value);
+  const effect = Number($('selEffect').value);
+  const speed = Number($('rSpeed').value);
+  const hue = Number($('rHue').value);
+  const sat = Number($('rSat').value);
+  await setLight(2, effect);
+  await setLight(1, brightness);
+  await setLight(3, speed);
+  await setLight(4, hue, sat);
+  await saveLight();
+  log(`写入并保存：灯效=${effect} 亮度=${brightness} 速度=${speed} 色相=${hue} 饱和=${sat}`);
+  paintGrid(effect);
+}
+
+/* ================= 界面构建 ================= */
+function hsvCss(h, s, v = 1) {
+  const H = (h / 255) * 360, S = s / 255;
+  return `hsl(${H.toFixed(0)} ${(S * 100).toFixed(0)}% ${(28 + v * 22).toFixed(0)}%)`;
+}
+
+function buildGrid() {
+  const grid = $('grid'), strip = $('strip');
+  grid.innerHTML = ''; strip.innerHTML = '';
+  for (const [label, row, col] of KEYS) {
+    const d = document.createElement('div');
+    d.className = 'key';
+    d.style.gridColumn = String(col + 1);
+    d.style.gridRow = String(row + 1);
+    d.innerHTML = `<span>${label}</span>`;
+    d.dataset.row = row; d.dataset.col = col;
+    d.addEventListener('click', () => paintKey(d));
+    grid.appendChild(d);
+  }
+  for (const [label, row, col] of BAR) {
+    const d = document.createElement('div');
+    d.className = 'seg';
+    d.title = '灯带 ' + label;
+    d.dataset.row = row; d.dataset.col = col;
+    d.addEventListener('click', () => paintKey(d));
+    strip.appendChild(d);
+  }
+}
+
+function paintGrid(effect) {
+  const direct = effect === 45;
+  document.querySelectorAll('.key,.seg').forEach(el => {
+    el.style.background = direct ? '#2f2f2f' : '';
+  });
+  $('btnDirect').textContent = direct ? '已在逐键模式 (45)' : '进入逐键模式（切到 45）';
+}
+
+async function paintKey(el) {
+  if (!dev) return;
+  const hue = Number($('prHue').value), sat = Number($('prSat').value);
+  const row = Number(el.dataset.row), col = Number(el.dataset.col);
+  await perKey(row, col, sat, hue);
+  await perKeyFlush();
+  el.style.background = hsvCss(hue, sat, 1);
+}
+
+async function fillAll() {
+  const hue = Number($('prHue').value), sat = Number($('prSat').value);
+  for (const [, row, col] of [...KEYS, ...BAR]) await perKey(row, col, sat, hue);
+  await perKeyFlush();
+  document.querySelectorAll('.key,.seg').forEach(el => { el.style.background = hsvCss(hue, sat, 1); });
+  log(`整把刷成 H=${hue} S=${sat}`);
+}
+
+async function clearAll() {
+  for (const [, row, col] of [...KEYS, ...BAR]) await perKey(row, col, 0, 0);
+  await perKeyFlush();
+  paintGrid(45);
+  log('全部熄灭（逐键模式下）');
+}
+
+/* ================= 绑定 ================= */
+function init() {
+  const sel = $('selEffect');
+  for (const [id, name] of EFFECTS) {
+    const o = document.createElement('option');
+    o.value = id; o.textContent = `${id} · ${name}`;
+    sel.appendChild(o);
+  }
+
+  $('btnConnect').onclick = connect;
+  $('btnRead').onclick = readAll;
+  $('btnSave').onclick = applyLight;
+  $('btnBack').onclick = () => { location.href = '/'; };
+
+  const bindRange = (id, valId) => {
+    $(id).addEventListener('input', () => { $(valId).textContent = $(id).value; });
+  };
+  bindRange('rBright','vBright'); bindRange('rSpeed','vSpeed');
+  bindRange('rHue','vHue'); bindRange('rSat','vSat');
+  bindRange('prHue','pvHue'); bindRange('prSat','pvSat');
+
+  // 画笔色相条实时上色，避免盲调
+  const ph = $('prHue');
+  const syncPaint = () => {
+    const h = Number(ph.value), s = Number($('prSat').value);
+    $('paintHue').style.background =
+      `linear-gradient(to right, hsl(0 100% 55%), hsl(60 100% 55%), hsl(120 100% 55%), hsl(180 100% 55%), hsl(240 100% 55%), hsl(300 100% 55%), hsl(360 100% 55%))`;
+    $('pvHue').textContent = h; $('pvSat').textContent = s;
+  };
+  ph.addEventListener('input', syncPaint);
+  $('prSat').addEventListener('input', syncPaint);
+  syncPaint();
+
+  // 常用色板
+  const swatches = $('swatches');
+  const PRESETS = [[0,255],[21,255],[42,255],[64,255],[85,255],[106,255],[128,255],[149,255],[170,255],[192,255],[213,255],[234,255],
+                   [0,0],[0,120],[128,120]];
+  PRESETS.forEach(([h,s]) => {
+    const d = document.createElement('div');
+    d.className = 'sw';
+    d.style.background = hsvCss(h, s, 1.15);
+    d.title = `H=${h} S=${s}`;
+    d.onclick = () => { $('prHue').value = h; $('prSat').value = s; syncPaint(); };
+    swatches.appendChild(d);
+  });
+
+  $('btnDirect').onclick = async () => {
+    await setLight(2, 45); await saveLight();
+    log('已切到 45（Close All），现在逐键颜色可见');
+    paintGrid(45);
+  };
+  $('btnFill').onclick = fillAll;
+  $('btnClear').onclick = clearAll;
+  $('btnRestore').onclick = async () => {
+    await setLight(2, 1); await setLight(1, 220); await saveLight();
+    log('已恢复 1 号 Solid Color');
+    $('selEffect').value = 1; $('rBright').value = 220; $('vBright').textContent = 220;
+    paintGrid(1);
+  };
+  $('btnStripStatic').onclick = async () => { await vendorCmd(0x01, 0x01); log('灯带：跟随灯效'); };
+  $('btnStripOff').onclick = async () => { await vendorCmd(0x01, 0x00); log('灯带：关闭'); };
+
+  buildGrid();
+  log('准备就绪。先点「连接键盘」，再点「读取当前灯效」。');
+}
+
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "name": "nut65-driver",
+  "productName": "NUT65驱动",
+  "version": "1.0.0",
+  "description": "维咖 NUT65 桌面端改键工具（VIA 前端本地化 + Electron 外壳）",
+  "main": "src/main.js",
+  "private": true,
+  "author": "新桐",
+  "license": "GPL-3.0",
+  "scripts": {
+    "start": "electron .",
+    "update:web": "python tools/mirror.py",
+    "update:web:node": "node tools/update-web.js",
+    "pack": "electron-packager . NUT65-Driver --platform=win32 --arch=x64 --out=dist --overwrite --app-version=1.0.0 --ignore=\"^/(dist|tools|\\.git)\" --asar=false"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "@electron/packager": "^18.3.6"
+  }
+}

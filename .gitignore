@@ -1,0 +1,12 @@
+# 依赖与构建产物
+node_modules/
+dist/
+
+# 运行期缓存与日志（回源的键盘定义会落在 web/definitions 下）
+*.log
+web/definitions/v2/
+
+# 系统杂项
+.DS_Store
+Thumbs.db
+desktop.ini
