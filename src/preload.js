@@ -6,8 +6,24 @@
 const HIDE_PATTERNS = [/ICP备/, /公安备案/, /第三方键盘支持查询/, /跳转到屏幕修改网站/];
 const HIDE_BUTTON_PATTERNS = [/^HOME$/];
 
+/**
+ * 用一条 CSS 规则把备案号连同它的容器一起干掉。
+ * 比 JS 改 style 稳：React 重绘出来的新节点也会被这条规则命中，不会闪。
+ */
+function injectCleanCss() {
+  if (document.getElementById('nut-clean-style')) return;
+  const st = document.createElement('style');
+  st.id = 'nut-clean-style';
+  st.textContent = [
+    'a[href*="beian.miit.gov.cn"]{display:none !important}',
+    'center:has(a[href*="beian.miit.gov.cn"]){display:none !important}',
+  ].join('');
+  (document.head || document.documentElement).appendChild(st);
+}
+
 function sweep() {
-  const nodes = document.querySelectorAll('a, span, div, p, button');
+  injectCleanCss();
+  const nodes = document.querySelectorAll('a, span, div, p, button, center, footer');
   nodes.forEach((el) => {
     // 只看"叶子"元素，避免把整个页面容器干掉
     if (el.children.length > 2) return;
@@ -15,16 +31,20 @@ function sweep() {
     if (!text || text.length > 40) return;
     const hit =
       HIDE_PATTERNS.some((re) => re.test(text)) || HIDE_BUTTON_PATTERNS.some((re) => re.test(text));
-    if (hit && el.style.display !== 'none') {
-      el.style.display = 'none';
+    if (!hit || el.style.display === 'none') return;
+    el.style.display = 'none';
+    // 备案号这类通常被包在一个 <center> 里，连父级一起收掉，免得 React 重绘又冒出来
+    const p = el.parentElement;
+    if (p && (p.tagName === 'CENTER' || p.tagName === 'FOOTER') && p.children.length <= 2) {
+      p.style.display = 'none';
     }
   });
 }
 
 window.addEventListener('DOMContentLoaded', () => {
   sweep();
-  // 界面是 SPA，切标签会重绘，低频补刀即可
-  setInterval(sweep, 1500);
+  // 界面是 SPA，切标签/设备轮询都会重绘，频率给高一点才不会闪出来
+  setInterval(sweep, 400);
   addLightingButton();
 });
 
